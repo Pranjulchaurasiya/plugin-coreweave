@@ -1,8 +1,8 @@
 group: io.kestra.plugin.coreweave
 name: "coreweave"
 title: "CoreWeave"
-description: "Tasks to manage CoreWeave GPU cloud resources."
-body: ""
+description: "Tasks and triggers to manage CoreWeave CKS clusters, VPCs, and kubeconfigs."
+body: "Manage CoreWeave Kubernetes Service (CKS) clusters, VPCs, and kubeconfig generation directly from Kestra flows."
 videos: []
 createdBy: "Kestra Core Team"
 managedBy: "Kestra Core Team"

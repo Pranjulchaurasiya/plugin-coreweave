@@ -1,47 +1,26 @@
-# Kestra Template Plugin
+# Kestra CoreWeave Plugin
 
-## What
+## Project Overview
 
-- Provides plugin components under `io.kestra.plugin.templates`.
-- Includes classes such as `Example`, `Trigger`.
+This repository provides Kestra tasks and triggers under `io.kestra.plugin.coreweave` for managing CoreWeave Kubernetes Service (CKS) clusters, VPCs, and kubeconfig generation.
 
-## Why
+## Sub-plugins
 
-- What user problem does this solve? Teams need a concrete starting point for building and validating new Kestra plugins without recreating the same project scaffolding from scratch.
-- Why would a team adopt this plugin in a workflow? It gives plugin authors a ready-made reference repo they can adapt alongside their own build, test, and publishing workflow.
-- What operational/business outcome does it enable? It shortens plugin delivery time, reduces setup mistakes, and makes internal or partner plugin development more repeatable.
+- `clusters` (`Create`, `Get`, `List`, `Delete`, `Trigger`)
+- `vpcs` (`Create`, `List`, `Delete`)
+- `kubeconfig` (`Get`)
+- `models` (`CoreWeaveModels`)
 
-## How
+## Key Classes
 
-### Architecture
+- `io.kestra.plugin.coreweave.AbstractCoreWeaveTask` — shared base task with `apiToken` (secret), `apiUrl`, and client factory.
+- `io.kestra.plugin.coreweave.CoreWeaveClient` — HTTP client for CoreWeave `v1beta1` CKS and Networking REST APIs backed by `io.kestra.core.http.client.HttpClient`.
+- `io.kestra.plugin.coreweave.clusters.Trigger` — polling trigger (`PollingTriggerInterface`) for CKS cluster state transitions.
 
-Single-module plugin. Source packages under `io.kestra.plugin`:
+## Development & Verification
 
-- `templates`
+Run documentation lint, unit tests (WireMock offline), and shadow JAR packaging:
 
-Infrastructure dependencies (Docker Compose services):
-
-- `app`
-
-### Key Plugin Classes
-
-- `io.kestra.plugin.templates.Example`
-
-### Project Structure
-
+```bash
+./gradlew lintPluginDocs test shadowJar --console=plain
 ```
-plugin-template/
-├── src/main/java/io/kestra/plugin/templates/
-├── src/test/java/io/kestra/plugin/templates/
-├── build.gradle
-└── README.md
-```
-
-## Local rules
-
-- Base the wording on the implemented packages and classes, not on template README text.
-
-## References
-
-- https://kestra.io/docs/plugin-developer-guide
-- https://kestra.io/docs/plugin-developer-guide/contribution-guidelines

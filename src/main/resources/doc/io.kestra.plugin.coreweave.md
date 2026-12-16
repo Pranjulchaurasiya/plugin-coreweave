@@ -1,16 +1,13 @@
-This is the Kestra plugin template. Use it as a starting point for building a new plugin.
+## CoreWeave Kubernetes Service (CKS)
 
-## What this template ships
+Kestra's CoreWeave plugin allows you to provision and manage CoreWeave Kubernetes Service (CKS) clusters, Virtual Private Clouds (VPCs), and kubeconfigs directly from your Kestra flows.
 
-- `Example` is a sample `RunnableTask` that reverses an input string.
-- `Trigger` is a sample polling trigger that fires an execution at random.
+### Authentication
 
-## How to build your plugin
+Provide a CoreWeave user-scoped API access token via `apiToken` (recommended via Kestra secrets: `{{ secret('COREWEAVE_API_TOKEN') }}`).
 
-1. Rename the package `io.kestra.plugin.coreweave` to your own, for example `io.kestra.plugin.myservice`.
-2. Update `group`, `name`, `title`, and `description` in `src/main/resources/metadata/index.yaml`.
-3. Replace `src/main/resources/icons/plugin-icon.svg` with your service's icon.
-4. Replace the `Example` and `Trigger` classes with your real tasks and triggers.
-5. Replace this how-to with documentation for your plugin.
+### Available Capabilities
 
-Run `./gradlew lintPluginDocs` before pushing to validate the plugin documentation.
+- **Clusters (`io.kestra.plugin.coreweave.clusters`):** Create (`Create` with optional `waitForStatus`), inspect (`Get`, `List`), `Delete`, and react to cluster state transitions (`Trigger`).
+- **VPCs (`io.kestra.plugin.coreweave.vpcs`):** Create, list, and delete Virtual Private Clouds.
+- **Kubeconfig (`io.kestra.plugin.coreweave.kubeconfig`):** Generate a standard Kubernetes kubeconfig YAML (`Get`) for `io.kestra.plugin.kubernetes` tasks.

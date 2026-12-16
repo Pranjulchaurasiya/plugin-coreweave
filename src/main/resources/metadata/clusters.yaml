@@ -1,0 +1,8 @@
+group: io.kestra.plugin.coreweave.clusters
+name: "clusters"
+title: "Clusters"
+description: "Tasks and triggers to create, inspect, list, and delete CoreWeave Kubernetes Service (CKS) clusters."
+body: ""
+videos: []
+createdBy: "Kestra Core Team"
+managedBy: "Kestra Core Team"

@@ -1,0 +1,8 @@
+group: io.kestra.plugin.coreweave.vpcs
+name: "vpcs"
+title: "VPCs"
+description: "Tasks to create, list, and delete CoreWeave Virtual Private Clouds (VPCs)."
+body: ""
+videos: []
+createdBy: "Kestra Core Team"
+managedBy: "Kestra Core Team"
