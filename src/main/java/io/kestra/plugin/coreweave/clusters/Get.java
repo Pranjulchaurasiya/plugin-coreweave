@@ -7,7 +7,6 @@ import io.kestra.core.models.property.Property;
 import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.coreweave.AbstractCoreWeaveTask;
-import io.kestra.plugin.coreweave.CoreWeaveClient;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.Cluster;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
@@ -60,9 +59,9 @@ public class Get extends AbstractCoreWeaveTask implements RunnableTask<Get.Outpu
 
     @Override
     public Output run(RunContext runContext) throws Exception {
-        String renderedId = runContext.render(this.clusterId).as(String.class).orElseThrow();
-        try (CoreWeaveClient client = createClient(runContext)) {
-            Cluster cluster = client.getCluster(renderedId);
+        var rClusterId = requireProperty(runContext, this.clusterId, "clusterId");
+        try (var client = createClient(runContext)) {
+            var cluster = client.getCluster(rClusterId);
             return Output.builder()
                 .id(cluster.getId())
                 .status(cluster.getStatus())

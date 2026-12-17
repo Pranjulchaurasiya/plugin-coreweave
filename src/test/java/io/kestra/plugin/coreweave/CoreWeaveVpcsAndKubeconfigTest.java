@@ -7,6 +7,7 @@ import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
+import io.kestra.core.utils.IdUtils;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.VpcPrefix;
 import jakarta.inject.Inject;
 import lombok.NoArgsConstructor;
@@ -126,7 +127,7 @@ class CoreWeaveVpcsAndKubeconfigTest {
         var runContext = runContextFactory.of();
 
         var created = TestVpcCreate.builder()
-            .id("create_vpc")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .name(Property.ofValue("ml-vpc"))
@@ -138,7 +139,7 @@ class CoreWeaveVpcsAndKubeconfigTest {
         assertThat(created.getStatus(), is("STATUS_READY"));
 
         var listed = TestVpcList.builder()
-            .id("list_vpcs")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .build()
@@ -146,7 +147,7 @@ class CoreWeaveVpcsAndKubeconfigTest {
         assertThat(listed.getSize(), is(1));
 
         TestVpcDelete.builder()
-            .id("del_vpc")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .vpcId(Property.ofValue("vpc-123"))
@@ -172,20 +173,24 @@ class CoreWeaveVpcsAndKubeconfigTest {
                     }
                     """)));
 
+        var runContext = runContextFactory.of();
         var out = TestKubeconfigGet.builder()
-            .id("kubeconfig")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("secret-cw-kube-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .clusterId(Property.ofValue("c-ready"))
             .build()
-            .run(runContextFactory.of());
+            .run(runContext);
 
         assertThat(out.getClusterName(), is("train-gpu"));
         assertThat(out.getServer(), is("https://abc123.k8s.us-east-04a.coreweave.com"));
-        assertThat(out.getContent(), containsString("kind: Config"));
-        assertThat(out.getContent(), containsString("https://abc123.k8s.us-east-04a.coreweave.com"));
-        assertThat(out.getContent(), containsString("secret-cw-kube-token"));
+        assertThat(out.getContent(), is(notNullValue()));
         assertThat(out.toString(), not(containsString("secret-cw-kube-token")));
+
+        var decryptedYaml = runContext.decrypt(out.getContent().getValue());
+        assertThat(decryptedYaml, containsString("kind: Config"));
+        assertThat(decryptedYaml, containsString("https://abc123.k8s.us-east-04a.coreweave.com"));
+        assertThat(decryptedYaml, containsString("secret-cw-kube-token"));
 
         stubFor(get(urlEqualTo("/v1beta1/cks/clusters/c-pending"))
             .willReturn(aResponse()
@@ -194,11 +199,11 @@ class CoreWeaveVpcsAndKubeconfigTest {
                 .withBody("{\"cluster\": {\"id\": \"c-pending\", \"status\": \"STATUS_CREATING\"}}")));
 
         assertThrows(IllegalStateException.class, () -> TestKubeconfigGet.builder()
-            .id("kubeconfig_pending")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("secret-cw-kube-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .clusterId(Property.ofValue("c-pending"))
             .build()
-            .run(runContextFactory.of()));
+            .run(runContext));
     }
 }

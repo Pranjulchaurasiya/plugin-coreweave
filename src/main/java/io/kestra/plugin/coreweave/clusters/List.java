@@ -7,7 +7,6 @@ import io.kestra.core.models.property.Property;
 import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.coreweave.AbstractCoreWeaveTask;
-import io.kestra.plugin.coreweave.CoreWeaveClient;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.Cluster;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
@@ -61,12 +60,12 @@ public class List extends AbstractCoreWeaveTask implements RunnableTask<List.Out
 
     @Override
     public Output run(RunContext runContext) throws Exception {
-        String zoneFilter = this.zone != null ? runContext.render(this.zone).as(String.class).orElse(null) : null;
-        try (CoreWeaveClient client = createClient(runContext)) {
-            java.util.List<Cluster> clusters = client.listClusters();
-            if (zoneFilter != null && !zoneFilter.isBlank()) {
+        var rZone = this.zone != null ? runContext.render(this.zone).as(String.class).orElse(null) : null;
+        try (var client = createClient(runContext)) {
+            var clusters = client.listClusters();
+            if (rZone != null && !rZone.isBlank()) {
                 clusters = clusters.stream()
-                    .filter(c -> zoneFilter.equalsIgnoreCase(c.getZone()))
+                    .filter(c -> rZone.equalsIgnoreCase(c.getZone()))
                     .toList();
             }
             return Output.builder()

@@ -46,9 +46,15 @@ public abstract class AbstractCoreWeaveTask extends Task {
     private Property<String> apiUrl = Property.ofValue(CoreWeaveClient.DEFAULT_API_URL);
 
     protected CoreWeaveClient createClient(RunContext runContext) throws IllegalVariableEvaluationException {
-        String renderedToken = runContext.render(this.apiToken).as(String.class)
-            .orElseThrow(() -> new IllegalArgumentException("Missing required property 'apiToken'"));
-        String renderedUrl = runContext.render(this.apiUrl).as(String.class).orElse(CoreWeaveClient.DEFAULT_API_URL);
-        return new CoreWeaveClient(runContext, renderedUrl, renderedToken);
+        var rToken = requireProperty(runContext, this.apiToken, "apiToken");
+        var rUrl = runContext.render(this.apiUrl).as(String.class).orElse(CoreWeaveClient.DEFAULT_API_URL);
+        return new CoreWeaveClient(runContext, rUrl, rToken);
+    }
+
+    protected static String requireProperty(RunContext runContext, Property<String> property, String propertyName)
+        throws IllegalVariableEvaluationException {
+        return runContext.render(property).as(String.class)
+            .filter(value -> !value.isBlank())
+            .orElseThrow(() -> new IllegalArgumentException("Missing required property '" + propertyName + "'"));
     }
 }

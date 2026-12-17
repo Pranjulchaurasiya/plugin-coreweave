@@ -8,7 +8,6 @@ import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.models.tasks.VoidOutput;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.coreweave.AbstractCoreWeaveTask;
-import io.kestra.plugin.coreweave.CoreWeaveClient;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.EqualsAndHashCode;
@@ -59,10 +58,10 @@ public class Delete extends AbstractCoreWeaveTask implements RunnableTask<VoidOu
 
     @Override
     public VoidOutput run(RunContext runContext) throws Exception {
-        String renderedId = runContext.render(this.vpcId).as(String.class).orElseThrow();
-        try (CoreWeaveClient client = createClient(runContext)) {
-            client.deleteVpc(renderedId);
-            runContext.logger().info("Deleted CoreWeave VPC {}", renderedId);
+        var rVpcId = requireProperty(runContext, this.vpcId, "vpcId");
+        try (var client = createClient(runContext)) {
+            client.deleteVpc(rVpcId);
+            runContext.logger().info("Deleted CoreWeave VPC {}", rVpcId);
             return null;
         }
     }

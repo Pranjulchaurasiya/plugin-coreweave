@@ -84,9 +84,19 @@ public class CoreWeaveClient implements Closeable {
     }
 
     public List<Cluster> listClusters() throws IOException, HttpClientException, IllegalVariableEvaluationException {
-        JsonNode root = executeJson("GET", "/v1beta1/cks/clusters", null);
-        JsonNode array = unwrapArray(root, "items", "clusters");
-        return MAPPER.convertValue(array, new TypeReference<>() {});
+        var all = new java.util.ArrayList<Cluster>();
+        String pageToken = null;
+        do {
+            var path = pageToken == null
+                ? "/v1beta1/cks/clusters"
+                : "/v1beta1/cks/clusters?pageToken=" + URLEncoder.encode(pageToken, StandardCharsets.UTF_8);
+            var root = executeJson("GET", path, null);
+            var array = unwrapArray(root, "items", "clusters");
+            List<Cluster> page = MAPPER.convertValue(array, new TypeReference<>() {});
+            all.addAll(page);
+            pageToken = extractNextPageToken(root, pageToken);
+        } while (pageToken != null);
+        return all;
     }
 
     public void deleteCluster(String clusterId) throws IOException, HttpClientException, IllegalVariableEvaluationException {
@@ -94,15 +104,36 @@ public class CoreWeaveClient implements Closeable {
     }
 
     public Vpc createVpc(CreateVpcRequest request) throws IOException, HttpClientException, IllegalVariableEvaluationException {
-        JsonNode root = executeJson("POST", "/v1beta1/networking/vpcs", request);
-        JsonNode node = unwrapObject(root, "vpc");
+        var root = executeJson("POST", "/v1beta1/networking/vpcs", request);
+        var node = unwrapObject(root, "vpc");
         return MAPPER.treeToValue(node, Vpc.class);
     }
 
     public List<Vpc> listVpcs() throws IOException, HttpClientException, IllegalVariableEvaluationException {
-        JsonNode root = executeJson("GET", "/v1beta1/networking/vpcs", null);
-        JsonNode array = unwrapArray(root, "items", "vpcs");
-        return MAPPER.convertValue(array, new TypeReference<>() {});
+        var all = new java.util.ArrayList<Vpc>();
+        String pageToken = null;
+        do {
+            var path = pageToken == null
+                ? "/v1beta1/networking/vpcs"
+                : "/v1beta1/networking/vpcs?pageToken=" + URLEncoder.encode(pageToken, StandardCharsets.UTF_8);
+            var root = executeJson("GET", path, null);
+            var array = unwrapArray(root, "items", "vpcs");
+            List<Vpc> page = MAPPER.convertValue(array, new TypeReference<>() {});
+            all.addAll(page);
+            pageToken = extractNextPageToken(root, pageToken);
+        } while (pageToken != null);
+        return all;
+    }
+
+    private static String extractNextPageToken(JsonNode root, String previousToken) {
+        if (root == null || !root.hasNonNull("nextPageToken")) {
+            return null;
+        }
+        var next = root.get("nextPageToken").asText("");
+        if (next.isBlank() || next.equals(previousToken)) {
+            return null;
+        }
+        return next;
     }
 
     public void deleteVpc(String vpcId) throws IOException, HttpClientException, IllegalVariableEvaluationException {

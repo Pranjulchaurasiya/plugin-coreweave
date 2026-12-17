@@ -19,6 +19,7 @@ import io.kestra.core.storages.kv.KVStore;
 import io.kestra.core.storages.kv.KVValue;
 import io.kestra.core.storages.kv.KVValueAndMetadata;
 import io.kestra.plugin.coreweave.CoreWeaveClient;
+import io.kestra.plugin.coreweave.models.ClusterStatus;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.Cluster;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
@@ -29,8 +30,6 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 import lombok.experimental.SuperBuilder;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -67,7 +66,7 @@ import java.util.stream.Collectors;
                   - id: on_ready
                     type: io.kestra.plugin.coreweave.clusters.Trigger
                     apiToken: "{{ secret('COREWEAVE_API_TOKEN') }}"
-                    status: STATUS_RUNNING
+                    status: RUNNING
                     interval: PT5M
                 """
         )
@@ -105,10 +104,10 @@ public class Trigger extends AbstractTrigger implements PollingTriggerInterface,
     @Schema(
         title = "Target cluster status",
         description = """
-            Cluster status to watch for (e.g., `STATUS_RUNNING` or `READY`).
+            Cluster status to watch for (for example `RUNNING`).
             """
     )
-    private Property<String> status = Property.ofValue("STATUS_RUNNING");
+    private Property<ClusterStatus> status = Property.ofValue(ClusterStatus.RUNNING);
 
     @PluginProperty(group = "advanced")
     @Schema(
@@ -120,38 +119,47 @@ public class Trigger extends AbstractTrigger implements PollingTriggerInterface,
     private Property<String> zone;
 
     protected CoreWeaveClient createClient(RunContext runContext) throws IllegalVariableEvaluationException {
-        String renderedToken = runContext.render(this.apiToken).as(String.class)
+        var rToken = runContext.render(this.apiToken).as(String.class)
+            .filter(value -> !value.isBlank())
             .orElseThrow(() -> new IllegalArgumentException("Missing required property 'apiToken'"));
-        String renderedUrl = runContext.render(this.apiUrl).as(String.class).orElse(CoreWeaveClient.DEFAULT_API_URL);
-        return new CoreWeaveClient(runContext, renderedUrl, renderedToken);
+        var rUrl = runContext.render(this.apiUrl).as(String.class).orElse(CoreWeaveClient.DEFAULT_API_URL);
+        return new CoreWeaveClient(runContext, rUrl, rToken);
     }
 
     @Override
     public Optional<Execution> evaluate(ConditionContext conditionContext, TriggerContext context) throws Exception {
-        RunContext runContext = conditionContext.getRunContext();
-        String targetStatus = runContext.render(this.status).as(String.class).orElse("STATUS_RUNNING");
-        String zoneFilter = this.zone != null ? runContext.render(this.zone).as(String.class).orElse(null) : null;
+        var runContext = conditionContext.getRunContext();
+        var rStatus = runContext.render(this.status).as(ClusterStatus.class).orElse(ClusterStatus.RUNNING);
+        var rZone = this.zone != null ? runContext.render(this.zone).as(String.class).orElse(null) : null;
 
         List<Cluster> matching;
-        try (CoreWeaveClient client = createClient(runContext)) {
+        try (var client = createClient(runContext)) {
             matching = client.listClusters().stream()
-                .filter(c -> zoneFilter == null || zoneFilter.isBlank() || zoneFilter.equalsIgnoreCase(c.getZone()))
-                .filter(c -> Create.matchesStatus(c.getStatus(), targetStatus))
+                .filter(c -> rZone == null || rZone.isBlank() || rZone.equalsIgnoreCase(c.getZone()))
+                .filter(c -> Create.matchesStatus(c.getStatus(), rStatus))
                 .toList();
         }
 
-        String watermarkKey = "coreweave_clusters_"
-            + URLEncoder.encode(context.getFlowId(), StandardCharsets.UTF_8) + "_"
-            + URLEncoder.encode(this.getId(), StandardCharsets.UTF_8) + "_"
-            + URLEncoder.encode(targetStatus, StandardCharsets.UTF_8);
+        var flowId = context.getFlowId();
+        var triggerId = this.getId();
+        var watermarkKey = "coreweave_clusters_"
+            + flowId.length() + "_" + flowId + "_"
+            + triggerId.length() + "_" + triggerId + "_"
+            + rStatus.name();
 
         KVStore kv = runContext.namespaceKv(context.getNamespace());
-        Set<String> previousIds = readWatermark(runContext, kv, watermarkKey);
+        Optional<Set<String>> previousIdsOpt = readWatermark(kv, watermarkKey);
         Set<String> currentIds = matching.stream()
             .map(Cluster::getId)
             .filter(id -> id != null && !id.isBlank())
             .collect(Collectors.toCollection(LinkedHashSet::new));
 
+        if (previousIdsOpt.isEmpty()) {
+            kv.put(watermarkKey, new KVValueAndMetadata(new KVMetadata(null, (Duration) null), String.join(",", currentIds)));
+            return Optional.empty();
+        }
+
+        Set<String> previousIds = previousIdsOpt.get();
         List<Cluster> newlyMatched = matching.stream()
             .filter(c -> c.getId() != null && !previousIds.contains(c.getId()))
             .toList();
@@ -164,10 +172,10 @@ public class Trigger extends AbstractTrigger implements PollingTriggerInterface,
             return Optional.empty();
         }
 
-        Cluster first = newlyMatched.getFirst();
+        var first = newlyMatched.getFirst();
         runContext.logger().info("CoreWeave CKS cluster '{}' ({}) reached status {}", first.getName(), first.getId(), first.getStatus());
 
-        Execution execution = TriggerService.generateExecution(
+        var execution = TriggerService.generateExecution(
             this,
             conditionContext,
             context,
@@ -181,25 +189,20 @@ public class Trigger extends AbstractTrigger implements PollingTriggerInterface,
         return Optional.of(execution);
     }
 
-    private static Set<String> readWatermark(RunContext runContext, KVStore kv, String key) {
-        try {
-            Optional<KVEntry> entry = kv.get(key);
-            if (entry.isEmpty()) {
-                return Set.of();
-            }
-            Optional<KVValue> value = kv.getValue(key);
-            if (value.isEmpty() || value.get().value() == null) {
-                return Set.of();
-            }
-            String raw = value.get().value().toString().trim();
-            if (raw.isEmpty()) {
-                return Set.of();
-            }
-            return new LinkedHashSet<>(List.of(raw.split(",")));
-        } catch (Exception e) {
-            runContext.logger().warn("Failed to read CoreWeave trigger watermark '{}': {}", key, e.getMessage());
-            return Set.of();
+    private static Optional<Set<String>> readWatermark(KVStore kv, String key) throws Exception {
+        Optional<KVEntry> entry = kv.get(key);
+        if (entry.isEmpty()) {
+            return Optional.empty();
         }
+        Optional<KVValue> value = kv.getValue(key);
+        if (value.isEmpty() || value.get().value() == null) {
+            return Optional.of(Set.of());
+        }
+        var raw = value.get().value().toString().trim();
+        if (raw.isEmpty()) {
+            return Optional.of(Set.of());
+        }
+        return Optional.of(new LinkedHashSet<>(List.of(raw.split(","))));
     }
 
     @Builder

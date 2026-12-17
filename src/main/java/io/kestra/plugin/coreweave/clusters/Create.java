@@ -8,6 +8,7 @@ import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.coreweave.AbstractCoreWeaveTask;
 import io.kestra.plugin.coreweave.CoreWeaveClient;
+import io.kestra.plugin.coreweave.models.ClusterStatus;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.Cluster;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.ClusterNetwork;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.CreateClusterRequest;
@@ -51,7 +52,7 @@ import java.time.Instant;
                     zone: US-EAST-04A
                     vpcId: vpc-00000000-0000-0000-0000-000000000000
                     kubernetesVersion: v1.31
-                    waitForStatus: STATUS_RUNNING
+                    waitForStatus: RUNNING
                 """
         )
     }
@@ -106,30 +107,39 @@ public class Create extends AbstractCoreWeaveTask implements RunnableTask<Create
 
     @PluginProperty(group = "advanced")
     @Schema(
-        title = "Pod CIDR",
+        title = "Pod CIDR prefix name",
         description = """
-            Optional Pod CIDR block for cluster networking (e.g., `10.244.0.0/16`).
+            Optional name of the VPC prefix to use for Pod networking.
             """
     )
-    private Property<String> podCidr;
+    private Property<String> podCidrName;
 
     @PluginProperty(group = "advanced")
     @Schema(
-        title = "Service CIDR",
+        title = "Service CIDR prefix name",
         description = """
-            Optional Service CIDR block for cluster networking (e.g., `10.96.0.0/16`).
+            Optional name of the VPC prefix to use for Kubernetes Service networking.
             """
     )
-    private Property<String> serviceCidr;
+    private Property<String> serviceCidrName;
+
+    @PluginProperty(group = "advanced")
+    @Schema(
+        title = "Internal load balancer CIDR prefix names",
+        description = """
+            Optional list of VPC prefix names assigned to internal load balancers.
+            """
+    )
+    private Property<java.util.List<String>> internalLbCidrNames;
 
     @PluginProperty(group = "advanced")
     @Schema(
         title = "Wait for status",
         description = """
-            Optional target cluster status to poll for before completing (e.g., `STATUS_RUNNING` or `READY`).
+            Optional target cluster status to poll for before completing (for example `RUNNING`).
             """
     )
-    private Property<String> waitForStatus;
+    private Property<ClusterStatus> waitForStatus;
 
     @Builder.Default
     @PluginProperty(group = "advanced")
@@ -149,49 +159,59 @@ public class Create extends AbstractCoreWeaveTask implements RunnableTask<Create
             Maximum duration to wait for `waitForStatus` before failing.
             """
     )
-    private Property<Duration> timeout = Property.ofValue(Duration.ofMinutes(15));
+    private Property<Duration> waitTimeout = Property.ofValue(Duration.ofMinutes(15));
 
     @Override
     public Output run(RunContext runContext) throws Exception {
-        String renderedName = runContext.render(this.name).as(String.class).orElseThrow();
-        String renderedZone = runContext.render(this.zone).as(String.class).orElseThrow();
-        String renderedVpcId = this.vpcId != null ? runContext.render(this.vpcId).as(String.class).orElse(null) : null;
-        String renderedVersion = this.kubernetesVersion != null ? runContext.render(this.kubernetesVersion).as(String.class).orElse(null) : null;
-        Boolean renderedPublic = this.isPublic != null ? runContext.render(this.isPublic).as(Boolean.class).orElse(null) : null;
-        String renderedPodCidr = this.podCidr != null ? runContext.render(this.podCidr).as(String.class).orElse(null) : null;
-        String renderedServiceCidr = this.serviceCidr != null ? runContext.render(this.serviceCidr).as(String.class).orElse(null) : null;
-        String targetStatus = this.waitForStatus != null ? runContext.render(this.waitForStatus).as(String.class).orElse(null) : null;
+        var rName = requireProperty(runContext, this.name, "name");
+        var rZone = requireProperty(runContext, this.zone, "zone");
+        var rVpcId = this.vpcId != null ? runContext.render(this.vpcId).as(String.class).orElse(null) : null;
+        var rVersion = this.kubernetesVersion != null ? runContext.render(this.kubernetesVersion).as(String.class).orElse(null) : null;
+        var rPublic = this.isPublic != null ? runContext.render(this.isPublic).as(Boolean.class).orElse(null) : null;
+        var rPodCidrName = this.podCidrName != null ? runContext.render(this.podCidrName).as(String.class).orElse(null) : null;
+        var rServiceCidrName = this.serviceCidrName != null ? runContext.render(this.serviceCidrName).as(String.class).orElse(null) : null;
+        var rInternalLbCidrNames = this.internalLbCidrNames != null
+            ? runContext.render(this.internalLbCidrNames).asList(String.class)
+            : null;
+        var rWaitForStatus = this.waitForStatus != null ? runContext.render(this.waitForStatus).as(ClusterStatus.class).orElse(null) : null;
 
-        ClusterNetwork network = (renderedPodCidr != null || renderedServiceCidr != null)
-            ? ClusterNetwork.builder().podCidr(renderedPodCidr).serviceCidr(renderedServiceCidr).build()
+        var hasNetwork = (rPodCidrName != null && !rPodCidrName.isBlank())
+            || (rServiceCidrName != null && !rServiceCidrName.isBlank())
+            || (rInternalLbCidrNames != null && !rInternalLbCidrNames.isEmpty());
+        var network = hasNetwork
+            ? ClusterNetwork.builder()
+                .podCidrName(rPodCidrName)
+                .serviceCidrName(rServiceCidrName)
+                .internalLbCidrNames(rInternalLbCidrNames != null && !rInternalLbCidrNames.isEmpty() ? rInternalLbCidrNames : null)
+                .build()
             : null;
 
-        CreateClusterRequest request = CreateClusterRequest.builder()
-            .name(renderedName)
-            .zone(renderedZone)
-            .vpcId(renderedVpcId)
-            .version(renderedVersion)
-            .isPublic(renderedPublic)
+        var request = CreateClusterRequest.builder()
+            .name(rName)
+            .zone(rZone)
+            .vpcId(rVpcId)
+            .version(rVersion)
+            .isPublic(rPublic)
             .network(network)
             .build();
 
-        try (CoreWeaveClient client = createClient(runContext)) {
-            Cluster cluster = client.createCluster(request);
-            String clusterId = cluster.getId();
+        try (var client = createClient(runContext)) {
+            var cluster = client.createCluster(request);
+            var clusterId = cluster.getId();
 
-            if (clusterId != null && targetStatus != null && !targetStatus.isBlank()) {
-                Duration interval = runContext.render(this.pollInterval).as(Duration.class).orElse(Duration.ofSeconds(10));
-                Duration maxWait = runContext.render(this.timeout).as(Duration.class).orElse(Duration.ofMinutes(15));
-                Instant deadline = Instant.now().plus(maxWait);
+            if (clusterId != null && rWaitForStatus != null) {
+                var interval = runContext.render(this.pollInterval).as(Duration.class).orElse(Duration.ofSeconds(10));
+                var maxWait = runContext.render(this.waitTimeout).as(Duration.class).orElse(Duration.ofMinutes(15));
+                var deadline = Instant.now().plus(maxWait);
 
-                while (!matchesStatus(cluster != null ? cluster.getStatus() : null, targetStatus)) {
-                    String currentStatus = cluster != null ? cluster.getStatus() : null;
-                    if (isTerminalFailureStatus(currentStatus)) {
-                        throw new IllegalStateException("Cluster " + clusterId + " entered terminal status '" + currentStatus + "' while waiting for " + targetStatus);
+                while (!matchesStatus(cluster != null ? cluster.getStatus() : null, rWaitForStatus)) {
+                    var currentStatus = cluster != null ? cluster.getStatus() : null;
+                    if (isTerminalFailureStatus(currentStatus, rWaitForStatus)) {
+                        throw new IllegalStateException("Cluster " + clusterId + " entered terminal status '" + currentStatus + "' while waiting for " + rWaitForStatus);
                     }
                     long remainingMs = Duration.between(Instant.now(), deadline).toMillis();
                     if (remainingMs <= 0) {
-                        throw new IllegalStateException("Timed out waiting for cluster " + clusterId + " to reach status " + targetStatus);
+                        throw new IllegalStateException("Timed out waiting for cluster " + clusterId + " to reach status " + rWaitForStatus);
                     }
                     try {
                         Thread.sleep(Math.min(Math.max(50L, interval.toMillis()), remainingMs));
@@ -209,7 +229,7 @@ public class Create extends AbstractCoreWeaveTask implements RunnableTask<Create
                 }
             }
 
-            runContext.logger().info("Created CoreWeave CKS cluster '{}' ({})", renderedName, clusterId);
+            runContext.logger().info("Created CoreWeave CKS cluster '{}' ({})", rName, clusterId);
             return Output.builder()
                 .id(clusterId)
                 .status(cluster != null ? cluster.getStatus() : null)
@@ -219,29 +239,24 @@ public class Create extends AbstractCoreWeaveTask implements RunnableTask<Create
         }
     }
 
-    static boolean matchesStatus(String actual, String target) {
+    static boolean matchesStatus(String actual, ClusterStatus target) {
         if (actual == null || target == null) {
             return false;
         }
-        String a = normalizeStatus(actual);
-        String t = normalizeStatus(target);
-        if (a.equals(t)) {
-            return true;
-        }
-        return ("READY".equals(t) && "RUNNING".equals(a)) || ("RUNNING".equals(t) && "READY".equals(a));
+        return ClusterStatus.fromApiStatus(actual).map(s -> s == target).orElse(false);
     }
 
-    private static String normalizeStatus(String status) {
-        String upper = status.trim().toUpperCase();
-        return upper.startsWith("STATUS_") ? upper.substring("STATUS_".length()) : upper;
-    }
-
-    private static boolean isTerminalFailureStatus(String status) {
+    private static boolean isTerminalFailureStatus(String status, ClusterStatus target) {
         if (status == null) {
             return false;
         }
-        String norm = normalizeStatus(status);
-        return "ERROR".equals(norm) || "FAILED".equals(norm) || "DELETING".equals(norm) || "DELETED".equals(norm);
+        var parsed = ClusterStatus.fromApiStatus(status);
+        if (parsed.isPresent()) {
+            var s = parsed.get();
+            return s != target && (s == ClusterStatus.FAILED || s == ClusterStatus.DELETING);
+        }
+        var norm = status.trim().toUpperCase();
+        return norm.endsWith("ERROR") || norm.endsWith("DELETED");
     }
 
     @Builder

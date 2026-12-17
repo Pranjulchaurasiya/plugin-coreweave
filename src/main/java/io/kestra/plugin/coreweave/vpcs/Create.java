@@ -7,7 +7,6 @@ import io.kestra.core.models.property.Property;
 import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.coreweave.AbstractCoreWeaveTask;
-import io.kestra.plugin.coreweave.CoreWeaveClient;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.CreateVpcRequest;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.Vpc;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.VpcPrefix;
@@ -84,18 +83,18 @@ public class Create extends AbstractCoreWeaveTask implements RunnableTask<Create
 
     @Override
     public Output run(RunContext runContext) throws Exception {
-        String renderedName = runContext.render(this.name).as(String.class).orElseThrow();
-        String renderedZone = runContext.render(this.zone).as(String.class).orElseThrow();
-        List<VpcPrefix> renderedPrefixes = this.vpcPrefixes != null
+        var rName = requireProperty(runContext, this.name, "name");
+        var rZone = requireProperty(runContext, this.zone, "zone");
+        var rPrefixes = this.vpcPrefixes != null
             ? runContext.render(this.vpcPrefixes).asList(VpcPrefix.class)
             : null;
 
-        try (CoreWeaveClient client = createClient(runContext)) {
-            Vpc vpc = client.createVpc(
+        try (var client = createClient(runContext)) {
+            var vpc = client.createVpc(
                 CreateVpcRequest.builder()
-                    .name(renderedName)
-                    .zone(renderedZone)
-                    .vpcPrefixes(renderedPrefixes != null && !renderedPrefixes.isEmpty() ? renderedPrefixes : null)
+                    .name(rName)
+                    .zone(rZone)
+                    .vpcPrefixes(rPrefixes != null && !rPrefixes.isEmpty() ? rPrefixes : null)
                     .build()
             );
             runContext.logger().info("Created CoreWeave VPC '{}' ({})", vpc.getName(), vpc.getId());

@@ -8,8 +8,10 @@ import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
+import io.kestra.core.utils.IdUtils;
 import io.kestra.core.utils.TestsUtils;
 import io.kestra.plugin.coreweave.CoreWeaveClient;
+import io.kestra.plugin.coreweave.models.ClusterStatus;
 import jakarta.inject.Inject;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
@@ -152,15 +154,17 @@ class CoreWeaveClustersTest {
                     """)));
 
         var task = TestCreate.builder()
-            .id("create_cluster")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .name(Property.ofValue("train-cluster"))
             .zone(Property.ofValue("US-EAST-04A"))
             .kubernetesVersion(Property.ofValue("v1.31"))
-            .waitForStatus(Property.ofValue("READY"))
+            .podCidrName(Property.ofValue("pod-cidr"))
+            .serviceCidrName(Property.ofValue("svc-cidr"))
+            .waitForStatus(Property.ofValue(ClusterStatus.RUNNING))
             .pollInterval(Property.ofValue(Duration.ofMillis(50)))
-            .timeout(Property.ofValue(Duration.ofSeconds(5)))
+            .waitTimeout(Property.ofValue(Duration.ofSeconds(5)))
             .build();
 
         var output = task.run(runContextFactory.of());
@@ -178,14 +182,14 @@ class CoreWeaveClustersTest {
                 .withBody("{\"cluster\": {\"id\": \"c-err\", \"name\": \"err\", \"status\": \"STATUS_FAILED\"}}")));
 
         var failTask = TestCreate.builder()
-            .id("create_fail")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .name(Property.ofValue("err"))
             .zone(Property.ofValue("US-EAST-04A"))
-            .waitForStatus(Property.ofValue("STATUS_RUNNING"))
+            .waitForStatus(Property.ofValue(ClusterStatus.RUNNING))
             .pollInterval(Property.ofValue(Duration.ofMillis(50)))
-            .timeout(Property.ofValue(Duration.ofSeconds(2)))
+            .waitTimeout(Property.ofValue(Duration.ofSeconds(2)))
             .build();
 
         var failEx = assertThrows(IllegalStateException.class, () -> failTask.run(runContextFactory.of()));
@@ -203,14 +207,14 @@ class CoreWeaveClustersTest {
                 .withBody("{\"cluster\": {\"id\": \"c-slow\", \"status\": \"STATUS_CREATING\"}}")));
 
         var timeoutTask = TestCreate.builder()
-            .id("create_timeout")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .name(Property.ofValue("slow"))
             .zone(Property.ofValue("US-EAST-04A"))
-            .waitForStatus(Property.ofValue("STATUS_RUNNING"))
+            .waitForStatus(Property.ofValue(ClusterStatus.RUNNING))
             .pollInterval(Property.ofValue(Duration.ofMillis(50)))
-            .timeout(Property.ofValue(Duration.ofMillis(150)))
+            .waitTimeout(Property.ofValue(Duration.ofMillis(150)))
             .build();
 
         var timeoutEx = assertThrows(IllegalStateException.class, () -> timeoutTask.run(runContextFactory.of()));
@@ -242,7 +246,19 @@ class CoreWeaveClustersTest {
                 .withBody("""
                     {
                       "items": [
-                        {"id": "c-1", "name": "gpu-1", "zone": "US-EAST-04A", "status": "STATUS_RUNNING"},
+                        {"id": "c-1", "name": "gpu-1", "zone": "US-EAST-04A", "status": "STATUS_RUNNING"}
+                      ],
+                      "nextPageToken": "page-2"
+                    }
+                    """)));
+
+        stubFor(get(urlEqualTo("/v1beta1/cks/clusters?pageToken=page-2"))
+            .willReturn(aResponse()
+                .withStatus(200)
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                    {
+                      "items": [
                         {"id": "c-2", "name": "gpu-2", "zone": "US-WEST-01A", "status": "STATUS_RUNNING"}
                       ]
                     }
@@ -254,7 +270,7 @@ class CoreWeaveClustersTest {
         var runContext = runContextFactory.of();
 
         var got = TestGet.builder()
-            .id("get")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .clusterId(Property.ofValue("c-1"))
@@ -263,7 +279,7 @@ class CoreWeaveClustersTest {
         assertThat(got.getApiServerEndpoint(), is("c1.k8s.coreweave.com"));
 
         var listedAll = TestList.builder()
-            .id("list_all")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .build()
@@ -271,7 +287,7 @@ class CoreWeaveClustersTest {
         assertThat(listedAll.getSize(), is(2));
 
         var listedFiltered = TestList.builder()
-            .id("list_east")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .zone(Property.ofValue("US-EAST-04A"))
@@ -281,7 +297,7 @@ class CoreWeaveClustersTest {
         assertThat(listedFiltered.getClusters().getFirst().getId(), is("c-1"));
 
         TestDelete.builder()
-            .id("del")
+            .id(IdUtils.create())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
             .clusterId(Property.ofValue("c-1"))
@@ -298,7 +314,7 @@ class CoreWeaveClustersTest {
             .willReturn(aResponse()
                 .withStatus(200)
                 .withHeader("Content-Type", "application/json")
-                .withBody("{\"items\": [{\"id\": \"c-1\", \"name\": \"gpu-1\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_CREATING\"}]}"))
+                .withBody("{\"items\": [{\"id\": \"c-existing\", \"name\": \"existing\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}, {\"id\": \"c-1\", \"name\": \"gpu-1\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_CREATING\"}]}"))
             .willSetStateTo("READY"));
 
         stubFor(get(urlEqualTo("/v1beta1/cks/clusters"))
@@ -307,7 +323,7 @@ class CoreWeaveClustersTest {
             .willReturn(aResponse()
                 .withStatus(200)
                 .withHeader("Content-Type", "application/json")
-                .withBody("{\"items\": [{\"id\": \"c-1\", \"name\": \"gpu-1\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}]}"))
+                .withBody("{\"items\": [{\"id\": \"c-existing\", \"name\": \"existing\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}, {\"id\": \"c-1\", \"name\": \"gpu-1\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}]}"))
             .willSetStateTo("READY_AGAIN"));
 
         stubFor(get(urlEqualTo("/v1beta1/cks/clusters"))
@@ -316,7 +332,7 @@ class CoreWeaveClustersTest {
             .willReturn(aResponse()
                 .withStatus(200)
                 .withHeader("Content-Type", "application/json")
-                .withBody("{\"items\": [{\"id\": \"c-1\", \"name\": \"gpu-1\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}]}"))
+                .withBody("{\"items\": [{\"id\": \"c-existing\", \"name\": \"existing\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}, {\"id\": \"c-1\", \"name\": \"gpu-1\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}]}"))
             .willSetStateTo("DROPPED"));
 
         stubFor(get(urlEqualTo("/v1beta1/cks/clusters"))
@@ -325,7 +341,7 @@ class CoreWeaveClustersTest {
             .willReturn(aResponse()
                 .withStatus(200)
                 .withHeader("Content-Type", "application/json")
-                .withBody("{\"items\": []}"))
+                .withBody("{\"items\": [{\"id\": \"c-existing\", \"name\": \"existing\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}]}"))
             .willSetStateTo("REAPPEARED"));
 
         stubFor(get(urlEqualTo("/v1beta1/cks/clusters"))
@@ -334,18 +350,19 @@ class CoreWeaveClustersTest {
             .willReturn(aResponse()
                 .withStatus(200)
                 .withHeader("Content-Type", "application/json")
-                .withBody("{\"items\": [{\"id\": \"c-1\", \"name\": \"gpu-1\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}]}")));
+                .withBody("{\"items\": [{\"id\": \"c-existing\", \"name\": \"existing\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}, {\"id\": \"c-1\", \"name\": \"gpu-1\", \"zone\": \"US-EAST-04A\", \"status\": \"STATUS_RUNNING\"}]}")));
 
         var trigger = TestTrigger.builder()
-            .id("on_ready")
+            .id(IdUtils.create())
             .type(TestTrigger.class.getName())
             .apiToken(Property.ofValue("test-cw-token"))
             .apiUrl(Property.ofValue(apiUrl))
-            .status(Property.ofValue("READY"))
+            .status(Property.ofValue(ClusterStatus.RUNNING))
             .zone(Property.ofValue("US-EAST-04A"))
             .build();
 
         var ctx = TestsUtils.mockTrigger(runContextFactory, trigger);
+        // First poll establishes baseline without firing for already-running c-existing
         assertTrue(trigger.evaluate(ctx.getKey(), ctx.getValue()).isEmpty());
 
         var first = trigger.evaluate(ctx.getKey(), ctx.getValue());
@@ -372,35 +389,35 @@ class CoreWeaveClustersTest {
         var runContext = runContextFactory.of();
 
         var ex401 = assertThrows(IllegalStateException.class, () -> TestGet.builder()
-            .id("g401").apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue(apiUrl))
+            .id(IdUtils.create()).apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue(apiUrl))
             .clusterId(Property.ofValue("unauth")).build().run(runContext));
         assertThat(ex401.getMessage(), allOf(containsString("HTTP 401"), containsString("Invalid token"), not(containsString("[B@"))));
 
         var ex409 = assertThrows(IllegalStateException.class, () -> TestGet.builder()
-            .id("g409").apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue(apiUrl))
+            .id(IdUtils.create()).apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue(apiUrl))
             .clusterId(Property.ofValue("conflict")).build().run(runContext));
         assertThat(ex409.getMessage(), allOf(containsString("HTTP 409"), containsString("Cluster busy")));
 
         var ex500 = assertThrows(RuntimeException.class, () -> TestGet.builder()
-            .id("g500").apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue(apiUrl))
+            .id(IdUtils.create()).apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue(apiUrl))
             .clusterId(Property.ofValue("err500")).build().run(runContext));
         assertThat(ex500.getMessage(), allOf(containsString("HTTP 500"), containsString("Internal failure")));
 
         for (String badId : java.util.List.of("../etc", "a/b", " ")) {
             assertThrows(IllegalArgumentException.class, () -> TestGet.builder()
-                .id("bad").apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue(apiUrl))
+                .id(IdUtils.create()).apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue(apiUrl))
                 .clusterId(Property.ofValue(badId)).build().run(runContext));
         }
 
         // Production default rejects non-HTTPS or non-coreweave.com apiUrl (SSRF protection)
         assertThrows(IllegalArgumentException.class, () -> Get.builder()
-            .id("ssrf").apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue("https://evil.example.com"))
+            .id(IdUtils.create()).apiToken(Property.ofValue("secret-tok")).apiUrl(Property.ofValue("https://evil.example.com"))
             .clusterId(Property.ofValue("c-1")).build().run(runContext));
 
-        var task = Get.builder().id("sec").apiToken(Property.ofValue("my-super-secret-cw-token")).clusterId(Property.ofValue("c-1")).build();
+        var task = Get.builder().id(IdUtils.create()).apiToken(Property.ofValue("my-super-secret-cw-token")).clusterId(Property.ofValue("c-1")).build();
         assertThat(task.toString(), not(containsString("my-super-secret-cw-token")));
 
-        var trigger = Trigger.builder().id("tsec").apiToken(Property.ofValue("my-trigger-secret-cw-token")).build();
+        var trigger = Trigger.builder().id(IdUtils.create()).apiToken(Property.ofValue("my-trigger-secret-cw-token")).build();
         assertThat(trigger.toString(), not(containsString("my-trigger-secret-cw-token")));
     }
 }

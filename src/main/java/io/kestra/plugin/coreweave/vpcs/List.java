@@ -5,7 +5,6 @@ import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.coreweave.AbstractCoreWeaveTask;
-import io.kestra.plugin.coreweave.CoreWeaveClient;
 import io.kestra.plugin.coreweave.models.CoreWeaveModels.Vpc;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
@@ -46,8 +45,8 @@ import lombok.experimental.SuperBuilder;
 public class List extends AbstractCoreWeaveTask implements RunnableTask<List.Output> {
     @Override
     public Output run(RunContext runContext) throws Exception {
-        try (CoreWeaveClient client = createClient(runContext)) {
-            java.util.List<Vpc> vpcs = client.listVpcs();
+        try (var client = createClient(runContext)) {
+            var vpcs = client.listVpcs();
             return Output.builder()
                 .vpcs(vpcs)
                 .size(vpcs.size())

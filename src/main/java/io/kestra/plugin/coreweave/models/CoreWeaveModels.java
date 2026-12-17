@@ -23,11 +23,14 @@ public final class CoreWeaveModels {
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class ClusterNetwork {
-        @Schema(title = "Pod CIDR")
-        private final String podCidr;
+        @Schema(title = "Pod CIDR prefix name")
+        private final String podCidrName;
 
-        @Schema(title = "Service CIDR")
-        private final String serviceCidr;
+        @Schema(title = "Service CIDR prefix name")
+        private final String serviceCidrName;
+
+        @Schema(title = "Internal load balancer CIDR prefix names")
+        private final List<String> internalLbCidrNames;
     }
 
     @Getter

@@ -5,11 +5,10 @@ import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.models.tasks.RunnableTask;
+import io.kestra.core.models.tasks.common.EncryptedString;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.serializers.JacksonMapper;
 import io.kestra.plugin.coreweave.AbstractCoreWeaveTask;
-import io.kestra.plugin.coreweave.CoreWeaveClient;
-import io.kestra.plugin.coreweave.models.CoreWeaveModels.Cluster;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
@@ -83,49 +82,36 @@ public class Get extends AbstractCoreWeaveTask implements RunnableTask<Get.Outpu
     )
     private Property<String> certificateAuthorityData;
 
-    @Builder.Default
-    @PluginProperty(group = "advanced")
-    @Schema(
-        title = "Insecure skip TLS verify",
-        description = """
-            When true, sets `insecure-skip-tls-verify: true` in the generated kubeconfig cluster entry.
-            """
-    )
-    private Property<Boolean> insecureSkipTlsVerify = Property.ofValue(false);
-
     @Override
     public Output run(RunContext runContext) throws Exception {
-        String renderedClusterId = runContext.render(this.clusterId).as(String.class).orElseThrow();
-        String renderedToken = this.token != null
+        var rClusterId = requireProperty(runContext, this.clusterId, "clusterId");
+        var rToken = this.token != null
             ? runContext.render(this.token).as(String.class).orElse(null)
             : null;
-        if (renderedToken == null || renderedToken.isBlank()) {
-            renderedToken = runContext.render(this.getApiToken()).as(String.class).orElseThrow();
+        if (rToken == null || rToken.isBlank()) {
+            rToken = requireProperty(runContext, this.getApiToken(), "apiToken");
         }
-        String caData = this.certificateAuthorityData != null
+        var rCaData = this.certificateAuthorityData != null
             ? runContext.render(this.certificateAuthorityData).as(String.class).orElse(null)
             : null;
-        boolean skipTls = runContext.render(this.insecureSkipTlsVerify).as(Boolean.class).orElse(false);
 
-        try (CoreWeaveClient client = createClient(runContext)) {
-            Cluster cluster = client.getCluster(renderedClusterId);
-            String endpoint = cluster.getApiServerEndpoint();
+        try (var client = createClient(runContext)) {
+            var cluster = client.getCluster(rClusterId);
+            var endpoint = cluster.getApiServerEndpoint();
             if (endpoint == null || endpoint.isBlank()) {
-                throw new IllegalStateException("Cluster " + renderedClusterId + " has no apiServerEndpoint yet (status=" + cluster.getStatus() + ")");
+                throw new IllegalStateException("Cluster " + rClusterId + " has no apiServerEndpoint yet (status=" + cluster.getStatus() + ")");
             }
-            String server = endpoint.startsWith("http://") || endpoint.startsWith("https://")
+            var server = endpoint.startsWith("http://") || endpoint.startsWith("https://")
                 ? endpoint
                 : "https://" + endpoint;
-            String clusterName = cluster.getName() != null && !cluster.getName().isBlank()
+            var clusterName = cluster.getName() != null && !cluster.getName().isBlank()
                 ? cluster.getName()
-                : renderedClusterId;
+                : rClusterId;
 
             Map<String, Object> clusterEntry = new LinkedHashMap<>();
             clusterEntry.put("server", server);
-            if (caData != null && !caData.isBlank()) {
-                clusterEntry.put("certificate-authority-data", caData);
-            } else if (skipTls) {
-                clusterEntry.put("insecure-skip-tls-verify", true);
+            if (rCaData != null && !rCaData.isBlank()) {
+                clusterEntry.put("certificate-authority-data", rCaData);
             }
 
             Map<String, Object> kubeconfig = new LinkedHashMap<>();
@@ -139,15 +125,16 @@ public class Get extends AbstractCoreWeaveTask implements RunnableTask<Get.Outpu
             kubeconfig.put("current-context", clusterName);
             kubeconfig.put("users", List.of(Map.of(
                 "name", "coreweave",
-                "user", Map.of("token", renderedToken)
+                "user", Map.of("token", rToken)
             )));
 
-            String yamlContent = JacksonMapper.ofYaml().writeValueAsString(kubeconfig);
-            runContext.logger().info("Generated kubeconfig for CoreWeave CKS cluster '{}' ({})", clusterName, server);
+            var yamlContent = JacksonMapper.ofYaml().writeValueAsString(kubeconfig);
+            var encryptedContent = EncryptedString.from(yamlContent, runContext);
+            runContext.logger().info("Generated encrypted kubeconfig for CoreWeave CKS cluster '{}' ({})", clusterName, server);
             return Output.builder()
                 .clusterName(clusterName)
                 .server(server)
-                .content(yamlContent)
+                .content(encryptedContent)
                 .build();
         }
     }
@@ -165,7 +152,7 @@ public class Get extends AbstractCoreWeaveTask implements RunnableTask<Get.Outpu
 
         @ToString.Exclude
         @EqualsAndHashCode.Exclude
-        @Schema(title = "Generated kubeconfig YAML content")
-        private final String content;
+        @Schema(title = "Encrypted kubeconfig YAML content")
+        private final EncryptedString content;
     }
 }
