@@ -27,7 +27,7 @@ By default, requests target `https://api.coreweave.com` (`apiUrl` must use `http
 ### VPC Networking (`io.kestra.plugin.coreweave.vpcs`)
 
 - **`Create`**: Creates a VPC (`name`, `zone` required; optional `vpcPrefixes`).
-- **`List`**: Lists VPCs across pages (`nextPageToken`), optionally filtered by `zone`.
+- **`List`**: Lists VPCs across pages (`nextPageToken`).
 - **`Delete`**: Deletes a VPC (`vpcId` required).
 
 ### Kubeconfig (`io.kestra.plugin.coreweave.kubeconfig`)

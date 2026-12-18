@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -84,7 +85,7 @@ public class CoreWeaveClient implements Closeable {
     }
 
     public List<Cluster> listClusters() throws IOException, HttpClientException, IllegalVariableEvaluationException {
-        var all = new java.util.ArrayList<Cluster>();
+        var all = new ArrayList<Cluster>();
         String pageToken = null;
         do {
             var path = pageToken == null
@@ -110,7 +111,7 @@ public class CoreWeaveClient implements Closeable {
     }
 
     public List<Vpc> listVpcs() throws IOException, HttpClientException, IllegalVariableEvaluationException {
-        var all = new java.util.ArrayList<Vpc>();
+        var all = new ArrayList<Vpc>();
         String pageToken = null;
         do {
             var path = pageToken == null
