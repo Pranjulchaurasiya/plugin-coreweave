@@ -31,6 +31,8 @@ import java.util.Map;
     title = "Generate a kubeconfig for a CoreWeave CKS cluster",
     description = """
         Fetches the cluster API server endpoint from CoreWeave CKS and builds a standard kubeconfig YAML ready to pass to `plugin-kubernetes` tasks.
+
+        The kubeconfig embeds a bearer token (`token`, or `apiToken` by default). The `content` output is encrypted only when the Kestra instance has an encryption key (`kestra.encryption.secret-key`). Without one, Kestra stores it in plain text and the task logs a warning.
         """
 )
 @Plugin(
@@ -130,7 +132,14 @@ public class Get extends AbstractCoreWeaveTask implements RunnableTask<Get.Outpu
 
             var yamlContent = JacksonMapper.ofYaml().writeValueAsString(kubeconfig);
             var encryptedContent = EncryptedString.from(yamlContent, runContext);
-            runContext.logger().info("Generated encrypted kubeconfig for CoreWeave CKS cluster '{}' ({})", clusterName, server);
+            if (yamlContent.equals(encryptedContent.getValue())) {
+                runContext.logger().warn(
+                    "The kubeconfig for CoreWeave CKS cluster '{}' ({}) is stored in plain text, including its bearer token, because encryption is not configured on this Kestra instance. Set `kestra.encryption.secret-key` to encrypt the `content` output.",
+                    clusterName, server
+                );
+            } else {
+                runContext.logger().info("Generated encrypted kubeconfig for CoreWeave CKS cluster '{}' ({})", clusterName, server);
+            }
             return Output.builder()
                 .clusterName(clusterName)
                 .server(server)
@@ -152,7 +161,10 @@ public class Get extends AbstractCoreWeaveTask implements RunnableTask<Get.Outpu
 
         @ToString.Exclude
         @EqualsAndHashCode.Exclude
-        @Schema(title = "Encrypted kubeconfig YAML content")
+        @Schema(
+            title = "Kubeconfig YAML content",
+            description = "Encrypted when the Kestra instance has `kestra.encryption.secret-key` set, plain text otherwise."
+        )
         private final EncryptedString content;
     }
 }

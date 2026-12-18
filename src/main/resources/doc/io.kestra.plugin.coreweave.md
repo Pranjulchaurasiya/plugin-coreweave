@@ -32,7 +32,7 @@ By default, requests target `https://api.coreweave.com` (`apiUrl` must use `http
 
 ### Kubeconfig (`io.kestra.plugin.coreweave.kubeconfig`)
 
-- **`Get`**: Builds a kubeconfig YAML for a cluster (`clusterId` required; optional `token`, `certificateAuthorityData`) and returns `clusterName`, `server`, and an encrypted `content` output (`EncryptedString`).
+- **`Get`**: Builds a kubeconfig YAML for a cluster (`clusterId` required; optional `token`, `certificateAuthorityData`) and returns `clusterName`, `server`, and a `content` output (`EncryptedString`). `content` is encrypted only when the instance sets `kestra.encryption.secret-key`; otherwise it is stored in plain text, bearer token included, and the task logs a warning.
 
 ## Triggers
 
